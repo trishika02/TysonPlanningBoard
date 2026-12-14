@@ -238,6 +238,7 @@ export function transformStripToTask(strip) {
         // Additional metadata
         customer: strip.customer,
         customerPoNo: strip.customerPoNo || '',
+        fobRate: strip.fobRate,
         season: strip.season || '',
         shipmentDate: strip.shipmentDate || '',
         obSmv: strip.obTotalSmv,

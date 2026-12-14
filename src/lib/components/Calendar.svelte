@@ -14,6 +14,7 @@
         lines = [],
         today = new Date(),
         holidays = [],
+        holidayNames = {},
         draggedUnplannedTask = null,
         workHoursData = $bindable([]),
         planningBoard = null,
@@ -1729,9 +1730,14 @@
                     <span class="text-lg font-black ${day.isToday ? 'text-blue-900' : day.isBlocked ? 'text-red-500' : 'text-slate-800'}">
                         ${day.date.getDate()}
                     </span>
-                    ${day.isBlocked ? `<div class="text-[8px] uppercase font-bold text-red-500/70 mt-0.5">${day.isHoliday ? 'HOLIDAY' : 'HOLIDAY'}</div>` : ''}
                 </div>
             `;
+            if (day.isBlocked) {
+                const holidayLabel = document.createElement('div');
+                holidayLabel.className = 'text-[8px] font-bold text-red-500/70 mt-0.5 truncate max-w-full';
+                holidayLabel.textContent = holidayNames[formatDate(day.date, 'YYYY-MM-DD')] || 'HOLIDAY';
+                dateEl.querySelector('.flex.flex-col')?.appendChild(holidayLabel);
+            }
             dateEl.addEventListener('mouseenter', (e) => tooltipStore.show(e.pageX, e.pageY, buildFloorMachineTooltip(day.date)));
             dateEl.addEventListener('mousemove', (e) => tooltipStore.move(e.pageX, e.pageY));
             dateEl.addEventListener('mouseleave', () => tooltipStore.hide());
@@ -1804,7 +1810,7 @@
                     } else if (day.isBlocked || workHours === 0) {
                         const label = document.createElement('span');
                         label.className = "text-[10px] font-bold text-red-500/70 uppercase tracking-tighter font-extrabold";
-                        label.innerText = `HOLIDAY`;
+                        label.innerText = holidayNames[formatDate(day.date, 'YYYY-MM-DD')] || 'HOLIDAY';
                         hoursArea.appendChild(label);
                     }
                     cell.appendChild(hoursArea);
@@ -1863,6 +1869,13 @@
         tick().then(() => {
              renderBoard();
         });
+    });
+
+    $effect(() => {
+        // Holiday names arrive after the board's first render. Re-render the manually
+        // created date labels when that lookup changes, including after a page refresh.
+        Object.entries(holidayNames);
+        tick().then(() => renderBoard());
     });
 
     onMount(() => {

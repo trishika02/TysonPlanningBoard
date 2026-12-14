@@ -147,6 +147,17 @@ export const getWorkHourData = async (fromDate, toDate, planningBoard, company) 
 	return data?.message;
 };
 
+export const getHolidayNames = async (company, fromDate, toDate) => {
+	const params = new URLSearchParams({ company: company || '', from_date: fromDate || '', to_date: toDate || '' });
+	const response = await frappeFetch(`/api/method/asl_core.asl_production.doctype.work_hour_management_tool.work_hour_management_tool.get_holiday_names?${params}`);
+	if (!response.ok) {
+		console.error('Failed to fetch holiday names:', response.status, await response.text());
+		return {};
+	}
+	const data = await response.json();
+	return data?.message || {};
+};
+
 export const getStripsWithLearningCurve = async (planningBoard) => {
 	const board = encodeURIComponent(planningBoard || 'Sewing Board-MF-020226-02882');
 	const url =

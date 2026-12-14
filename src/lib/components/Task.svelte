@@ -73,6 +73,7 @@
                     <div><strong>SMV:</strong> ${fmtNum(task.obSmv)}</div>
                     <div><strong>CM:</strong> ${fmtNum(task.obCm)}</div>
                     <div><strong>Required M/C:</strong> ${fmtNum(task.obManpower)}</div>
+                    <div><strong>FOB:</strong> ${fmtNum(task.fobRate)}</div>
                 </div>
             `;
         } catch (err) {

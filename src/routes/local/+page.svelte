@@ -1,6 +1,6 @@
         
         <script>
-            import { fetchAndSetCsrfToken, getFloorLineData, getShiftDetails, getStripsWithLearningCurve, getWorkHourData, getWorkHourDateRange, saveTysonChanges } from '$lib/api-call';
+            import { fetchAndSetCsrfToken, getFloorLineData, getHolidayNames, getShiftDetails, getStripsWithLearningCurve, getWorkHourData, getWorkHourDateRange, saveTysonChanges } from '$lib/api-call';
             import Calendar from '$lib/components/Calendar.svelte';
             import Sidebar from '$lib/components/Sidebar.svelte';
             import Tooltip from '$lib/components/Tooltip.svelte';
@@ -163,6 +163,7 @@
             // Off-days are derived from the work-hour API (WorkHour === 0). This list is
             // only for explicit extra holiday dates ('YYYY-MM-DD') if ever needed.
             let holidays = [];
+            let holidayNames = $state({});
             // Use actual current date
             let today = $state(new Date());
         
@@ -470,6 +471,7 @@
                     
                     const fetchedWorkHours = await getWorkHourData(startDateStr, endDateStr, boardName, auth.selectedBoard?.company);
                     workHoursData = fetchedWorkHours || [];
+                    holidayNames = await getHolidayNames(auth.selectedBoard?.company, startDateStr, endDateStr);
 
                     // If today has no workhour record on this board, default the view to the
                     // board's first workhour date instead of opening on a dead/empty column.
@@ -533,6 +535,7 @@
             {lines} 
             {today} 
             {holidays}
+            {holidayNames}
             {draggedUnplannedTask}
             {workHoursData}
             {shiftMap}
