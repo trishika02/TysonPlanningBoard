@@ -39,6 +39,14 @@
     let workHourMap = new Map(); // Fast lookup cache
     let currentVisibleMonth = $state(''); // Track current visible month based on scroll
 
+    function getHolidayLabel(date) {
+        const description = holidayNames[formatDate(date, 'YYYY-MM-DD')];
+        if (!description) return 'HOLIDAY';
+
+        const parsed = new DOMParser().parseFromString(description, 'text/html');
+        return parsed.body.textContent?.replace(/\s+/g, ' ').trim() || 'HOLIDAY';
+    }
+
     // Toolbar search
     let calendarSearch = $state('');
     let showCalendarResults = $state(false);
@@ -1735,7 +1743,7 @@
             if (day.isBlocked) {
                 const holidayLabel = document.createElement('div');
                 holidayLabel.className = 'text-[8px] font-bold text-red-500/70 mt-0.5 truncate max-w-full';
-                holidayLabel.textContent = holidayNames[formatDate(day.date, 'YYYY-MM-DD')] || 'HOLIDAY';
+                holidayLabel.textContent = getHolidayLabel(day.date);
                 dateEl.querySelector('.flex.flex-col')?.appendChild(holidayLabel);
             }
             dateEl.addEventListener('mouseenter', (e) => tooltipStore.show(e.pageX, e.pageY, buildFloorMachineTooltip(day.date)));
@@ -1810,7 +1818,7 @@
                     } else if (day.isBlocked || workHours === 0) {
                         const label = document.createElement('span');
                         label.className = "text-[10px] font-bold text-red-500/70 uppercase tracking-tighter font-extrabold";
-                        label.innerText = holidayNames[formatDate(day.date, 'YYYY-MM-DD')] || 'HOLIDAY';
+                        label.innerText = getHolidayLabel(day.date);
                         hoursArea.appendChild(label);
                     }
                     cell.appendChild(hoursArea);
