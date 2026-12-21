@@ -51,6 +51,11 @@
         return Math.round(Number(v) * 100) / 100;
     }
 
+    function fmtExact(v) {
+        if (v === null || v === undefined || v === '') return '—';
+        return String(v);
+    }
+
     // Date of the day column under the mouse (null if it can't be resolved)
     function getHoverDate(e) {
         if (!getDateAtPixel) return null;
@@ -73,7 +78,7 @@
                     <div><strong>SMV:</strong> ${fmtNum(task.obSmv)}</div>
                     <div><strong>CM:</strong> ${fmtNum(task.obCm)}</div>
                     <div><strong>Required M/C:</strong> ${fmtNum(task.obManpower)}</div>
-                    <div><strong>FOB:</strong> ${fmtNum(task.fobRate)}</div>
+                    <div><strong>FOB:</strong> ${fmtExact(task.fobRate)}</div>
                 </div>
             `;
         } catch (err) {
@@ -121,7 +126,7 @@
     }
 
     function handleMouseLeave() {
-        tooltipStore.hide();
+        tooltipStore.hideSoon();
     }
 
     // === Visual Logic ===
