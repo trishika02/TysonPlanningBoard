@@ -462,25 +462,53 @@
                     ]);
 
                     workHourDateRange = dateRange;
-                    const startDateStr = dateRange?.from_date || today.toISOString().split('T')[0];
-                    const endDateStr = dateRange?.to_date || (() => {
+                    const boardStartDateStr = dateRange?.from_date || today.toISOString().split('T')[0];
+                    const boardEndDateStr = dateRange?.to_date || (() => {
                         const d = new Date(today); d.setDate(d.getDate() + 90);
                         return d.toISOString().split('T')[0];
                     })();
-                    // console.log("auth.selectedBoard?",auth.selectedBoard);
-                    
-                    const fetchedWorkHours = await getWorkHourData(startDateStr, endDateStr, boardName, auth.selectedBoard?.company);
-                    workHoursData = fetchedWorkHours || [];
-                    holidayNames = await getHolidayNames(auth.selectedBoard?.company, startDateStr, endDateStr);
 
-                    // If today has no workhour record on this board, default the view to the
-                    // board's first workhour date instead of opening on a dead/empty column.
+                    // The calendar opens on today when it has work-hour data, otherwise
+                    // it opens on the board's first work-hour date. Load just that
+                    // 31-day window instead of every date on the board.
+                    const todayStr = today.toISOString().split('T')[0];
+                    const todayIsInBoardRange = todayStr >= boardStartDateStr && todayStr <= boardEndDateStr;
+                    const firstWindowStart = todayIsInBoardRange ? todayStr : boardStartDateStr;
+                    const getWindowEnd = (startStr) => {
+                        const end = new Date(`${startStr}T00:00:00`);
+                        end.setDate(end.getDate() + 30);
+                        const endStr = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
+                        return endStr > boardEndDateStr
+                            ? boardEndDateStr
+                            : endStr;
+                    };
+
+                    const needsFullRangeForTimeline = (stripsData || []).some((strip) =>
+                        strip.lineId && (!Array.isArray(strip.strip_timeline_table) || strip.strip_timeline_table.length === 0)
+                    );
+                    let fetchedWorkHours = await getWorkHourData(
+                        needsFullRangeForTimeline ? boardStartDateStr : firstWindowStart,
+                        needsFullRangeForTimeline ? boardEndDateStr : getWindowEnd(firstWindowStart),
+                        boardName,
+                        auth.selectedBoard?.company
+                    );
+
+                    // Keep the previous fallback when today has no work-hour entry.
+                    // In that case the board opens at its first recorded work date.
                     const todayKey = `${String(today.getDate()).padStart(2, '0')}-${String(today.getMonth() + 1).padStart(2, '0')}-${today.getFullYear()}`;
-                    const hasTodayWorkHour = workHoursData.some((d) => d.Date === todayKey);
-                    if (!hasTodayWorkHour && dateRange?.from_date) {
-                        const [y, m, d] = dateRange.from_date.split('-').map(Number);
-                        today = new Date(y, m - 1, d);
+                    if (dateRange?.from_date && !fetchedWorkHours?.some((d) => d.Date === todayKey)) {
+                        today = new Date(`${boardStartDateStr}T00:00:00`);
+                        if (!needsFullRangeForTimeline && firstWindowStart !== boardStartDateStr) {
+                            fetchedWorkHours = await getWorkHourData(
+                                boardStartDateStr,
+                                getWindowEnd(boardStartDateStr),
+                                boardName,
+                                auth.selectedBoard?.company
+                            );
+                        }
                     }
+                    workHoursData = fetchedWorkHours || [];
+                    holidayNames = await getHolidayNames(auth.selectedBoard?.company, boardStartDateStr, boardEndDateStr);
 
                     if (fetchedShifts && fetchedShifts.length > 0) {
                         fetchedShifts.forEach((s) => { shiftMap[s.name] = s; });
