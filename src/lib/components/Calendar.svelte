@@ -344,6 +344,8 @@
     let dragOverRAF = null;
     let lastDragClientX = 0;
     let lastDragClientY = 0;
+    let dragPointerInside = false;
+    let lastDragFrameTime = 0;
     // Cell-change cache: skip heavy validation when still hovering same cell
     let lastValidatedDayIndex = -1;
     let lastValidatedLineIndex = -1;
@@ -830,8 +832,27 @@
         }
     }
 
+    function getDragPosition(clientX, clientY, body) {
+        const rect = body.getBoundingClientRect();
+        return {
+            x: clientX - rect.left + body.scrollLeft,
+            y: clientY - rect.top + body.scrollTop,
+            rect
+        };
+    }
+
+    function stopDragScrolling() {
+        dragPointerInside = false;
+        lastDragFrameTime = 0;
+        if (dragOverRAF) {
+            cancelAnimationFrame(dragOverRAF);
+            dragOverRAF = null;
+        }
+    }
+
     function handleDragOver(e) {
         e.preventDefault();
+        dragPointerInside = true;
 
         // Capture mouse coords synchronously (event object may be recycled)
         lastDragClientX = e.clientX;
@@ -845,10 +866,8 @@
              const _gridRect = document.getElementById('calendar-grid').getBoundingClientRect();
              cachedGridRect = _gridRect;
              cachedCalendarBody = _body;
-             // relX must include scroll offset so ghost appears under the cursor
-             const relX = e.clientX - _gridRect.left + (_body ? _body.scrollLeft : 0);
-             const relY = e.clientY - _gridRect.top;
-             createGhostTask(`${estimatedWidth}px`, `${relY}px`, `${relX}px`);
+             const position = getDragPosition(e.clientX, e.clientY, _body);
+             createGhostTask(`${estimatedWidth}px`, `${position.y}px`, `${position.x}px`);
         }
 
         // Throttle all visual updates to one per animation frame
@@ -856,20 +875,37 @@
         dragOverRAF = requestAnimationFrame(processDragOver);
     }
 
-    function processDragOver() {
+    function processDragOver(timestamp) {
         dragOverRAF = null;
 
         if (!ghostTaskElement) return;
 
-        // Always read live: viewport rect shifts as the user scrolls
+        // Read the current scroll position for both preview placement and edge scrolling.
         const calBody = cachedCalendarBody || document.getElementById('calendar-body');
         if (!cachedCalendarBody) cachedCalendarBody = calBody;
-        // Use calendar-body as the reference (fixed in viewport), then add scrollLeft
-        // to get absolute pixel position within the grid.
-        const bodyRect = calBody ? calBody.getBoundingClientRect() : { left: 0, top: 0 };
-        const scrollLeft = calBody ? calBody.scrollLeft : 0;
+        if (!calBody || !dragPointerInside) return;
+        const bodyRect = calBody.getBoundingClientRect();
+        const topEdge = Math.max(0, bodyRect.top);
+        const bottomEdge = Math.min(window.innerHeight, bodyRect.top + calBody.clientHeight);
+        if (lastDragClientX < bodyRect.left || lastDragClientX >= bodyRect.left + calBody.clientWidth ||
+            lastDragClientY < topEdge || lastDragClientY >= bottomEdge) {
+            stopDragScrolling();
+            return;
+        }
 
-        const relY = lastDragClientY - bodyRect.top;
+        const elapsed = lastDragFrameTime ? Math.min(timestamp - lastDragFrameTime, 32) : 16;
+        lastDragFrameTime = timestamp;
+        const edgeSize = Math.min(40, (bottomEdge - topEdge) / 2);
+        const direction = lastDragClientY < topEdge + edgeSize ? -1 :
+            lastDragClientY > bottomEdge - edgeSize ? 1 : 0;
+        const previousScrollTop = calBody.scrollTop;
+        if (direction) calBody.scrollTop += direction * 600 * elapsed / 1000;
+        if (calBody.scrollTop !== previousScrollTop) {
+            dragOverRAF = requestAnimationFrame(processDragOver);
+        }
+
+        const position = getDragPosition(lastDragClientX, lastDragClientY, calBody);
+        const relY = position.y;
         const lineIndex = Math.floor(relY / ROW_HEIGHT);
 
         if (lineIndex < 0 || lineIndex >= lines.length) return;
@@ -887,7 +923,7 @@
              }
         }
 
-        const mouseX = (lastDragClientX - bodyRect.left) + scrollLeft;
+        const mouseX = position.x;
         const taskLeftPixel = mouseX - taskOffsetLeft;
 
         const dayIndexFloat = taskLeftPixel / dayColumnWidth;
@@ -971,11 +1007,7 @@
     }
 
     function handleDragEnd(e) {
-        // Cancel any pending RAF to prevent stale updates
-        if (dragOverRAF) {
-            cancelAnimationFrame(dragOverRAF);
-            dragOverRAF = null;
-        }
+        stopDragScrolling();
 
         if (ghostTaskElement) {
             ghostTaskElement.remove();
@@ -1000,9 +1032,8 @@
     }
 
     function handleDragLeave(e) {
-        // Don't remove drag-over here — handleDragOver manages the outline
-        // based on the ghost task's left edge position, not the mouse position.
-        // Cleanup is handled by handleDragEnd when the drag finishes.
+        if (!e.currentTarget.contains(e.relatedTarget)) stopDragScrolling();
+        // Keep the preview until drag end, but stop scrolling when leaving the grid.
     }
 
     // Context Menu Handlers (use clientX/clientY so menu appears at cursor/task with position:fixed)
@@ -1448,6 +1479,7 @@
 
     function handleDrop(e) {
         e.preventDefault();
+        stopDragScrolling();
 
         let durationMs = 0;
         let taskOffsetLeft = 0;
@@ -1480,15 +1512,9 @@
         // Always recalculate fresh at drop time: cachedGridRect may be null (sidebar drags)
         // or stale (user scrolled after drag started). scrollLeft must reflect current position.
         const calendarBody = document.getElementById('calendar-body');
-        const calendarGrid = document.getElementById('calendar-grid');
-        const scrollLeft = calendarBody ? calendarBody.scrollLeft : 0;
-        // Use the scroll container (calendar-body) as reference, then add scrollLeft
-        // to convert viewport-relative mouse position into grid-absolute pixel position.
-        // Using the GRID rect directly would double-count scroll (grid shifts left as you scroll).
-        const bodyRect = calendarBody ? calendarBody.getBoundingClientRect() : { left: 0, top: 0 };
-
-        const mouseX = (e.clientX - bodyRect.left) + scrollLeft;
-        const mouseY = e.clientY - bodyRect.top;
+        const position = getDragPosition(e.clientX, e.clientY, calendarBody);
+        const mouseX = position.x;
+        const mouseY = position.y;
 
         // Determine line from Y
         const lineIndex = Math.floor(mouseY / ROW_HEIGHT);
@@ -1748,7 +1774,7 @@
             }
             dateEl.addEventListener('mouseenter', (e) => tooltipStore.show(e.pageX, e.pageY, buildFloorMachineTooltip(day.date)));
             dateEl.addEventListener('mousemove', (e) => tooltipStore.move(e.pageX, e.pageY));
-            dateEl.addEventListener('mouseleave', () => tooltipStore.hide());
+            dateEl.addEventListener('mouseleave', () => tooltipStore.hideSoon());
             calendarDates.appendChild(dateEl);
         });
 
@@ -1888,6 +1914,11 @@
 
     onMount(() => {
         renderBoard();
+        document.addEventListener('dragend', handleDragEnd);
+        return () => {
+            document.removeEventListener('dragend', handleDragEnd);
+            handleDragEnd();
+        };
     });
 
 </script>
@@ -2158,6 +2189,9 @@
         class="flex-1 overflow-auto custom-scrollbar"
         onscroll={(e) => {
             onScroll(e.target.scrollTop);
+            if (dragPointerInside && ghostTaskElement && !dragOverRAF) {
+                dragOverRAF = requestAnimationFrame(processDragOver);
+            }
             // Sync header scroll X
             const header = document.getElementById('calendar-header');
             if(header) header.scrollLeft = e.target.scrollLeft;
