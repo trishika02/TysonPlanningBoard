@@ -475,6 +475,10 @@ const ROW_HEIGHT = 36;
             quantity: task.quantity,
             smv: task.smv,
             totalManpower: task.manpower,
+            id: task.id,
+            operationBulletin: task.operationBulletin,
+            targetEfficiency: task.targetEfficiency,
+            learningCurve: task.learningCurveName,
             learningCurveTable: task.learningCurve
         };
         const recalculated = calculateSingleStripTimeline(stripData, workHoursData, newStartDate);

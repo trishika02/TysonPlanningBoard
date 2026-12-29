@@ -27,6 +27,19 @@ export function formatDateToYYYYMMDD(date) {
     return `${year}-${month}-${day}`;
 }
 
+export function getStripEfficiencyError(strip) {
+    if (strip.learningCurveTable?.length) return null;
+    if (strip.learningCurve) return null;
+    if (!strip.operationBulletin) {
+        return `Strip ${strip.id}: Select an Operation Bulletin to plan without a Learning Curve.`;
+    }
+    const value = Number(strip.targetEfficiency);
+    if (!Number.isFinite(value) || value <= 0 || value > 100) {
+        return `Strip ${strip.id}: Set a Target Eff. % greater than 0 and at most 100 on Operation Bulletin ${strip.operationBulletin}.`;
+    }
+    return null;
+}
+
 /**
  * Calculate timeline for a single strip
  * @param {Object} strip - Strip data
@@ -46,6 +59,10 @@ export const calculateSingleStripTimeline = (strip, dailyWorkHours, startDate) =
     const { lineId, quantity, smv, totalManpower, learningCurveTable } = strip;
 
     if (!lineId) return { ...strip, error: 'No Line ID' };
+
+    const usesBulletinEfficiency = 'targetEfficiency' in strip;
+    const efficiencyError = usesBulletinEfficiency ? getStripEfficiencyError(strip) : null;
+    if (efficiencyError) return { ...strip, error: efficiencyError };
 
     let currentTime = new Date(startDate);
     const timeline = [];
@@ -99,14 +116,16 @@ export const calculateSingleStripTimeline = (strip, dailyWorkHours, startDate) =
             continue;
         }
 
-        // Get efficiency from learning curve or calendar
+        // Demo strips use the calendar. ERP strips use the bulletin when there is no curve.
         let dailyEff = 0;
         if (learningCurveTable && learningCurveTable.length > 0) {
             const curveDay =
                 learningCurveTable[Math.min(productionDayIndex, learningCurveTable.length - 1)];
             dailyEff = curveDay.efficiency;
         } else {
-            dailyEff = calendarDay.Efficiency || 50;
+            dailyEff = usesBulletinEfficiency && !strip.learningCurve
+                ? Number(strip.targetEfficiency)
+                : (calendarDay.Efficiency || 50);
         }
 
         // Skip if no efficiency or manpower
@@ -248,6 +267,9 @@ export function transformStripToTask(strip) {
         manpower: strip.totalManpower,
         status: strip.status,
         learningCurve: strip.learningCurveTable,
+        learningCurveName: strip.learningCurve,
+        operationBulletin: strip.operationBulletin,
+        targetEfficiency: strip.targetEfficiency,
         timeline: strip.timeline,
         error: strip.error
     };
@@ -381,12 +403,14 @@ export function generateTimeline(strip, workhourData, shiftData, stripQtyOverrid
         sewingStartDate,
     } = strip;
 
-    // Safe helper: get efficiency from learning curve, or fall back to 50%
+    const error = getStripEfficiencyError(strip);
+    if (error) return { timeline: [], planned_qty: 0, error };
+
     const curve = Array.isArray(learningCurveTable) && learningCurveTable.length > 0
         ? learningCurveTable
         : null;
     const getEfficiency = (dayIndex) => {
-        if (!curve) return 50;
+        if (!curve) return strip.learningCurve ? 50 : Number(strip.targetEfficiency);
         const entry = curve[Math.min(dayIndex, curve.length - 1)];
         return (entry && entry.efficiency != null) ? entry.efficiency : 50;
     };
@@ -410,14 +434,6 @@ export function generateTimeline(strip, workhourData, shiftData, stripQtyOverrid
 
     const shiftStartTime = shiftData.startTime;
 
-    // Match the backend's fetch_work_hour_data exactly (strip.py): only records on/after
-    // the strip's own start date, in chronological order, accessed BY POSITION per day
-    // counter — not by re-deriving each day's date and searching for a match. Date-matching
-    // with an index-cycling fallback (the old approach) silently diverges from the backend
-    // the moment the source data has any gap or ordering quirk, since Python's `workhour_data
-    // [counter]` has no such fallback — it's pure position. Filtering + sorting once here
-    // makes position 0 the true first day, exactly like the backend, so every subsequent
-    // position lines up the same way on both sides.
     const toISODate = (ddmmyyyy) => {
         const [d, m, y] = ddmmyyyy.split('-');
         return `${y}-${m}-${d}`;
@@ -451,7 +467,7 @@ export function generateTimeline(strip, workhourData, shiftData, stripQtyOverrid
                 working_hour_day_capacity: 0,
                 working_hour: 0,
                 man_power: totalManpower,
-                efficiency: getEfficiency(counter),
+                efficiency: curve || strip.learningCurve ? getEfficiency(counter) : 0,
                 per_hour_qty: 0,
                 target_qty_at_100_eff: 0,
                 day_capacity: 0,
@@ -632,7 +648,8 @@ export function calculateStripTimelines(strips, dailyWorkHours, shiftMap) {
             return { ...strip, error: `Shift "${shiftName}" not found` };
         }
 
-        const { timeline, planned_qty } = generateTimeline(strip, lineWorkHours, shiftData);
+        const { timeline, planned_qty, error } = generateTimeline(strip, lineWorkHours, shiftData);
+        if (error) return { ...strip, error };
 
         return {
             ...strip,

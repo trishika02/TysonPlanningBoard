@@ -7,6 +7,8 @@
     import Task from '$lib/components/Task.svelte';
     import { tooltipStore } from '$lib/stores/tooltipStore.svelte.js';
     import { onMount, tick } from 'svelte';
+    import { toast } from '$lib/stores/toast.svelte.js';
+    import { getStripEfficiencyError } from '$lib/utils/taskCalculator';
 
     // Props
     let { 
@@ -38,6 +40,18 @@
     let workHourDataList = []; // Plain array, no reactivity needed
     let workHourMap = new Map(); // Fast lookup cache
     let currentVisibleMonth = $state(''); // Track current visible month based on scroll
+
+    function checkStripEfficiency(task) {
+        if (!recalculateTask || !('targetEfficiency' in task)) return true;
+        const error = getStripEfficiencyError({
+            ...task,
+            learningCurve: task.learningCurveName,
+            learningCurveTable: task.learningCurve
+        });
+        if (!error) return true;
+        toast.error(error);
+        return false;
+    }
 
     function getHolidayLabel(date) {
         const description = holidayNames[formatDate(date, 'YYYY-MM-DD')];
@@ -1116,6 +1130,7 @@
         if (isNaN(newStart.getTime())) return;
 
         dateTimeModalError = '';
+        if (!checkStripEfficiency(task)) return;
 
         if (recalculateTask) {
             const result = recalculateTask(task, newStart, task.lineId);
@@ -1141,7 +1156,7 @@
         if (!selectedTaskForSplit) return;
 
         const originalTask = tasks.find(t => t.id === selectedTaskForSplit.id);
-        if (!originalTask) return;
+        if (!originalTask || !checkStripEfficiency(originalTask)) return;
 
         // 1. Capture original timing before any changes
         const oldQuantity = originalTask.quantity;
@@ -1314,7 +1329,7 @@
         const secondTask = sortedSelected[1];
 
         const taskToUpdate = tasks.find(t => t.id === secondTask.id);
-        if (!taskToUpdate) return;
+        if (!taskToUpdate || !checkStripEfficiency(taskToUpdate)) return;
 
         // 2nd strip start time moves to 1st strip end time
         const newStart = new Date(firstTask.end);
@@ -1417,7 +1432,7 @@
         const sourceTask = tasks.find(t => t.id === selectedTaskForMerge.id);
         const targetTaskIndex = tasks.findIndex(t => t.id === targetTask.id);
 
-        if (!sourceTask || targetTaskIndex === -1) return;
+        if (!sourceTask || targetTaskIndex === -1 || !checkStripEfficiency(sourceTask)) return;
 
         // Merge logic: Absorb target into source
         // 1. Update source quantity
@@ -1586,6 +1601,10 @@
         if (recalculateTask && droppedTaskId) {
             const task = tasks.find(t => t.id === droppedTaskId) || draggedUnplannedTask;
             if (task) {
+                if (!checkStripEfficiency(task)) {
+                    handleDragEnd();
+                    return;
+                }
                 recalculatedData = recalculateTask(task, newStartDate, newLineId);
                 newEndDate = new Date(recalculatedData.end);
 
