@@ -617,6 +617,10 @@
                     quantity: task.quantity,
                     smv: task.smv,
                     totalManpower: effectiveManpower,
+                    id: task.id,
+                    operationBulletin: task.operationBulletin,
+                    targetEfficiency: task.targetEfficiency,
+                    learningCurve: task.learningCurveName,
                     learningCurveTable: task.learningCurve || [],
                     sewingStartDate: newStartDate.toISOString()
                 };
